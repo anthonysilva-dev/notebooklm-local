@@ -16,7 +16,6 @@ Configuração opcional por variáveis de ambiente:
     LM_STUDIO_API_KEY           padrão: lm-studio (valor local de preenchimento)
     LM_STUDIO_MODEL             ID exato do modelo exibido em /v1/models
     LM_STUDIO_TIMEOUT           padrão: 180 segundos
-    LM_STUDIO_DISABLE_THINKING  padrão: true; acrescenta /no_think ao pedido
 """
 
 from __future__ import annotations
@@ -34,17 +33,6 @@ API_KEY = os.getenv("LM_STUDIO_API_KEY", "lm-studio")
 TEMPERATURA = 0.1
 MAX_TOKENS_RESPOSTA = 1800
 TIMEOUT_SEGUNDOS = float(os.getenv("LM_STUDIO_TIMEOUT", "180"))
-
-
-def _env_ativado(nome: str, padrao: bool = True) -> bool:
-    """Converte uma variável de ambiente em booleano."""
-    valor = os.getenv(nome)
-    if valor is None:
-        return padrao
-    return valor.strip().lower() in {"1", "true", "yes", "sim", "on"}
-
-
-DESATIVAR_THINKING = _env_ativado("LM_STUDIO_DISABLE_THINKING", True)
 
 # Este texto permanece constante. Para um mesmo documento, a maior parte
 # inicial do prompt de usuário também permanece constante entre as abas.
@@ -172,8 +160,9 @@ def montar_mensagens(documento: str, instrucao: str) -> list[dict[str, str]]:
     """
     Monta as mensagens na ordem fixa: documento primeiro, tarefa por último.
 
-    O comando /no_think é acrescentado após a instrução variável. Isso mantém
-    o prefixo do documento igual entre tarefas diferentes no mesmo caderno.
+    A tarefa variável fica no final da mensagem. Para o Qwen3.5-0.8B, o modo
+    não-thinking é o padrão oficial; não enviamos comandos /no_think ou
+    parâmetros extras de raciocínio, que não são a chave oficial desse modelo.
     """
     if not isinstance(documento, str) or not documento.strip():
         raise ValueError("O conteúdo do documento está vazio.")
@@ -187,9 +176,6 @@ def montar_mensagens(documento: str, instrucao: str) -> list[dict[str, str]]:
         "INSTRUÇÃO DA TAREFA:\n"
         f"{instrucao.strip()}"
     )
-
-    if DESATIVAR_THINKING:
-        mensagem_usuario += "\n/no_think"
 
     return [
         {"role": "system", "content": PROMPT_SISTEMA},
