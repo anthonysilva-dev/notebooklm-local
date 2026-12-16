@@ -5,10 +5,10 @@ Este módulo é a parte 2 da divisão do projeto. Ele recebe o texto Markdown j�
 ## O que foi implementado
 
 - Cliente da biblioteca \`openai\` apontando para \`http://localhost:1234/v1\`.
-- Temperatura fixa em \`0.1\`.
+- Temperatura fixa em \`0.1\`, conforme a especificação da equipe.
 - Descoberta do ID do modelo pelo endpoint \`/v1/models\`, com opção de fixá-lo por variável de ambiente.
 - Prefixo estável: instruções de sistema constantes e, na mensagem do usuário, o conteúdo do documento antes da instrução variável da tarefa.
-- Modo sem raciocínio solicitado por padrão com o comando \`/no_think\`, reconhecido por modelos da família Qwen3. Pode ser desligado pela variável \`LM_STUDIO_DISABLE_THINKING=false\`.
+- Compatibilidade com o modo sem raciocínio esperado para o Qwen3.5-0.8B: o modelo opera em modo não-thinking por padrão, então o código não injeta \`/no_think\` nem solicita ativação do modo thinking.
 - Medição do tempo da chamada e cálculo aproximado de tokens por segundo.
 - Erros de conexão e de geração convertidos em mensagens compreensíveis para a interface.
 
@@ -38,11 +38,10 @@ Use o ID retornado por \`/v1/models\`:
 \`\`\`powershell
 $env:LM_STUDIO_MODEL = "ID-DO-MODELO"
 $env:LM_STUDIO_BASE_URL = "http://localhost:1234/v1"
-$env:LM_STUDIO_DISABLE_THINKING = "true"
 python -c "from servidor import testar_conexao; print(testar_conexao())"
 \`\`\`
 
-As variáveis acima valem para a sessão atual do PowerShell. O padrão de \`LM_STUDIO_BASE_URL\` e \`LM_STUDIO_DISABLE_THINKING\` já é o mesmo mostrado no exemplo.
+As variáveis acima valem para a sessão atual do PowerShell. O endereço padrão já é o mesmo mostrado no exemplo.
 
 ## Como integrar com \`documentos.py\` e \`app.py\`
 
@@ -114,15 +113,15 @@ A montagem das mensagens é intencionalmente estável:
 2. O conteúdo completo do mesmo documento Markdown aparece no começo da mensagem \`user\`.
 3. A instrução específica da aba aparece somente depois do documento.
 
-Assim, ao alternar entre Resumo, Quiz e Flashcards para o mesmo caderno, a maior parte inicial do prompt continua igual. Isso é uma condição importante para que um mecanismo de cache de prefixo possa reutilizar estados KV já calculados.
+Assim, ao alternar entre Resumo, Quiz e Flashcards para o mesmo caderno, a parte inicial do prompt continua igual. O LM Studio documenta reaproveitamento de KV Cache entre prompts com prefixo igual em seu mecanismo de inferência. Essa organização ajuda o mecanismo a reconhecer o prefixo comum.
 
-**Importante:** o código não controla diretamente a memória KV do LM Studio, não salva o cache em disco e não garante um cache hit. O reaproveitamento depende da versão do LM Studio, do backend/modelo, de o processo continuar com o modelo carregado e de as partes iniciais efetivamente renderizadas pelo template permanecerem idênticas. Alterar o documento, o modelo ou as instruções anteriores ao texto do documento pode impedir a reutilização. A comparação da primeira e da segunda aba deve ser medida no computador de teste; uma resposta mais rápida é indício, não prova isolada de cache hit.
+**Importante:** o código não controla diretamente a memória KV, não salva o cache em disco e não garante um cache hit. O reaproveitamento depende da versão e do backend do LM Studio, do modelo continuar carregado, do cache estar habilitado/disponível e de o prefixo renderizado permanecer igual. Alterar o documento, o modelo ou uma mensagem anterior pode impedir a reutilização. A comparação da primeira e da segunda aba deve ser medida no computador de teste; uma resposta mais rápida é indício, não prova isolada de cache hit.
 
-## Modo Thinking / No-think
+## Modo Thinking / No-thinking
 
-O módulo mantém \`LM_STUDIO_DISABLE_THINKING=true\` por padrão e acrescenta \`/no_think\` ao final da instrução. A documentação oficial do Qwen3 descreve \`/no_think\` como uma chave suave para solicitar o modo sem raciocínio. A disponibilidade depende da família, da variante e do template de conversa efetivamente carregado.
+O grupo especificou o modelo **Qwen3.5-0.8B**. De acordo com a documentação oficial do Qwen, essa variante opera em modo não-thinking por padrão. Por isso, o código não acrescenta \`/no_think\` nem envia um parâmetro extra para ativar o raciocínio. A documentação também informa que Qwen3.5 não usa os comandos suaves \`/think\` e \`/nothink\` da série Qwen3 anterior.
 
-Se o modelo usado não reconhecer esse comando, defina \`LM_STUDIO_DISABLE_THINKING=false\` ou configure o modo de raciocínio diretamente no template/opções do modelo no LM Studio. A opção de template \`enable_thinking=False\` é um controle de template/tokenização, não um parâmetro universal da API OpenAI; não se deve presumir que toda versão/backend do LM Studio aceite esse campo.
+Caso o grupo troque por outra variante/modelo ou selecione outro modo no template da interface do LM Studio, confira a configuração de Thinking/Reasoning do modelo carregado. O comportamento final depende também do template e do backend usados para servir o GGUF.
 
 ## Teste rápido
 
@@ -143,5 +142,6 @@ O script testa a conexão, envia uma solicitação curta e mostra resposta, temp
 
 ## Referências
 
-- [LM Studio — OpenAI Compatibility Endpoints](https://lmstudio.ai/docs/developer/openai-compat)
-- [Qwen — Quickstart (modo Thinking e No-thinking)](https://qwen.readthedocs.io/en/stable/getting_started/quickstart.html)
+- [LM Studio — OpenAI Compatibility](https://lmstudio.ai/docs/developer/openai-compat)
+- [LM Studio — KV caching across prompts](https://lmstudio.ai/blog/lmstudio-v0.3.4)
+- [Qwen3.5-0.8B — documentação oficial (modo não-thinking por padrão)](https://huggingface.co/Qwen/Qwen3.5-0.8B)
