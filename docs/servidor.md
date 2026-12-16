@@ -113,9 +113,9 @@ A montagem das mensagens é intencionalmente estável:
 2. O conteúdo completo do mesmo documento Markdown aparece no começo da mensagem `user`.
 3. A instrução específica da aba aparece somente depois do documento.
 
-Assim, ao alternar entre Resumo, Quiz e Flashcards para o mesmo caderno, a parte inicial do prompt continua igual. O LM Studio documenta reaproveitamento de KV Cache entre prompts com prefixo igual em seu mecanismo de inferência. Essa organização ajuda o mecanismo a reconhecer o prefixo comum.
+Assim, ao alternar entre Resumo, Quiz e Flashcards para o mesmo caderno, a parte inicial do prompt continua igual. Isso é a condição necessária para que um backend com cache de prefixo consiga reaproveitar o processamento do documento.
 
-**Importante:** o código não controla diretamente a memória KV, não salva o cache em disco e não garante um cache hit. O reaproveitamento depende da versão e do backend do LM Studio, do modelo continuar carregado, do cache estar habilitado/disponível e de o prefixo renderizado permanecer igual. Alterar o documento, o modelo ou uma mensagem anterior pode impedir a reutilização. A comparação da primeira e da segunda aba deve ser medida no computador de teste; uma resposta mais rápida é indício, não prova isolada de cache hit.
+**Importante para o computador do grupo:** a publicação técnica do LM Studio sobre KV caching entre prompts descreve explicitamente a implementação do mecanismo MLX. Como o grupo pretende usar um modelo GGUF quantizado em Q4_K_M, normalmente executado pelo backend llama.cpp, não se deve assumir que o mesmo cache persistente entre requisições esteja disponível ou ativo nessa configuração. O código organiza o prefixo, mas não controla diretamente a memória KV, não salva o cache em disco e não garante um cache hit. A confirmação precisa ser feita no runtime/backend usado na máquina de teste; compare o tempo de processamento da primeira e da segunda aba e, quando disponível, consulte as métricas/logs do servidor. Uma resposta mais rápida é indício, não prova isolada de cache hit.
 
 ## Modo Thinking / No-thinking
 
