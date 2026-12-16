@@ -10,7 +10,7 @@ import servidor
 class TestMontarMensagens(unittest.TestCase):
     def test_documento_vem_antes_da_instrucao(self):
         mensagens = servidor.montar_mensagens(
-            "# Aula 1\nConteúdo de exemplo.",
+            "# Aula 1\\nConteúdo de exemplo.",
             "Faça um resumo.",
         )
 
@@ -25,7 +25,8 @@ class TestMontarMensagens(unittest.TestCase):
             texto.index("# Aula 1"),
             texto.index("INSTRUÇÃO DA TAREFA:"),
         )
-        self.assertTrue(texto.endswith("Faça um resumo.\n/no_think"))
+        self.assertTrue(texto.endswith("Faça um resumo."))
+        self.assertNotIn("/no_think", texto)
 
     def test_rejeita_documento_vazio(self):
         with self.assertRaises(ValueError):
