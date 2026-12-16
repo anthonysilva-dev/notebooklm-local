@@ -172,13 +172,13 @@ def _renderizar_sidebar() -> dict[str, str] | None:
         try:
             excluir_caderno(caminho)
             for chave in (
-                "documento_selecionado", "identificador_documento", "flashcards",
+                "identificador_documento", "flashcards",
                 "flashcard_indice", "flashcard_virado", "quiz", "quiz_corrigido",
                 "resumo", "ultima_geracao", "pergunta_resposta", "pergunta_atual",
             ):
                 st.session_state.pop(chave, None)
             for chave in list(st.session_state):
-                if chave.startswith(("resposta_quiz_", "nome_caderno_")):
+                if chave.startswith("resposta_quiz_"):
                     st.session_state.pop(chave, None)
             st.sidebar.success("Caderno excluído.")
             st.rerun()
