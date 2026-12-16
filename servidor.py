@@ -12,10 +12,11 @@ Uso básico:
     print(resultado.tempo_total, resultado.tok_s)
 
 Configuração opcional por variáveis de ambiente:
-    LM_STUDIO_BASE_URL  (padrão: http://localhost:1234/v1)
-    LM_STUDIO_API_KEY   (padrão: lm-studio; valor local de preenchimento)
-    LM_STUDIO_MODEL     (ID exato do modelo exibido em /v1/models)
-    LM_STUDIO_TIMEOUT   (padrão: 180 segundos)
+    LM_STUDIO_BASE_URL          padrão: http://localhost:1234/v1
+    LM_STUDIO_API_KEY           padrão: lm-studio (valor local de preenchimento)
+    LM_STUDIO_MODEL             ID exato do modelo exibido em /v1/models
+    LM_STUDIO_TIMEOUT           padrão: 180 segundos
+    LM_STUDIO_DISABLE_THINKING  padrão: true; desativa thinking em templates compatíveis
 """
 
 from __future__ import annotations
@@ -34,15 +35,25 @@ TEMPERATURA = 0.1
 MAX_TOKENS_RESPOSTA = 1800
 TIMEOUT_SEGUNDOS = float(os.getenv("LM_STUDIO_TIMEOUT", "180"))
 
-# Este texto é constante entre chamadas. O documento fica no início da
-# mensagem do usuário e a tarefa variável é acrescentada somente no final.
-# Isso mantém um prefixo idêntico quando o mesmo caderno é usado em abas
-# diferentes, favorecendo o reaproveitamento de prefixo/KV cache pelo servidor.
+
+def _env_ativado(nome: str, padrao: bool = True) -> bool:
+    """Converte uma variável de ambiente em booleano."""
+    valor = os.getenv(nome)
+    if valor is None:
+        return padrao
+    return valor.strip().lower() in {"1", "true", "yes", "sim", "on"}
+
+
+DESATIVAR_THINKING = _env_ativado("LM_STUDIO_DISABLE_THINKING", True)
+
+# Mantenha este prompt e o formato da mensagem estáveis entre as chamadas.
+# O conteúdo do documento vem antes da tarefa variável para favorecer o
+# reaproveitamento de prefixo/KV cache quando o servidor oferecer esse recurso.
 PROMPT_SISTEMA = (
     "Você é um assistente de estudos que trabalha com o documento fornecido. "
     "Use o conteúdo do documento como fonte principal, não invente informações "
     "e responda em português brasileiro. Seja claro, direto e objetivo. "
-    "Não apresente raciocínio interno; entregue somente a resposta solicitada."
+    "Entregue somente a resposta solicitada."
 )
 
 _CLIENTE: OpenAI | None = None
@@ -85,11 +96,10 @@ def _estimar_tokens(texto: str) -> int:
     """
     Estima tokens sem depender de um tokenizador específico do modelo.
 
-    A regra palavras * 1,3 é apenas uma aproximação. Quando o LM Studio
-    retorna usage, os valores oficiais da resposta são priorizados.
+    A regra palavras * 1,3 é aproximada. Quando o LM Studio retorna usage,
+    os valores informados pelo servidor são priorizados.
     """
-    quantidade_palavras = len(texto.split())
-    return math.ceil(quantidade_palavras * 1.3)
+    return math.ceil(len(texto.split()) * 1.3)
 
 
 def obter_modelo_disponivel() -> str:
@@ -161,8 +171,10 @@ def testar_conexao() -> tuple[bool, str]:
 
 def montar_mensagens(documento: str, instrucao: str) -> list[dict[str, str]]:
     """
-    Monta as mensagens preservando a ordem fixa:
-    conteúdo do documento primeiro; instrução da tarefa por último.
+    Monta as mensagens na ordem fixa: documento primeiro, tarefa por último.
+
+    Não acrescente dados variáveis antes do documento. Para um mesmo caderno,
+    o prefixo até o início da instrução permanece igual entre as abas.
     """
     if not isinstance(documento, str) or not documento.strip():
         raise ValueError("O conteúdo do documento está vazio.")
@@ -193,8 +205,8 @@ def gerar_resposta(
     """
     Envia o documento e a tarefa ao LM Studio e devolve texto + métricas.
 
-    O documento deve ser o texto do arquivo .md já preparado por
-    documentos.py. A função não reprocessa PDF nem altera o documento.
+    O documento deve ser o texto do arquivo .md preparado por documentos.py.
+    Esta função não reprocessa PDF nem altera o documento.
     """
     if max_tokens <= 0:
         raise ValueError("max_tokens precisa ser maior que zero.")
@@ -202,20 +214,31 @@ def gerar_resposta(
     mensagens = montar_mensagens(documento, instrucao)
     identificador_modelo = modelo or obter_modelo_disponivel()
 
+    parametros = {
+        "model": identificador_modelo,
+        "messages": mensagens,
+        "temperature": TEMPERATURA,
+        "max_tokens": max_tokens,
+        "stream": False,
+    }
+
+    # Extensão usada por templates compatíveis com Qwen3 para desligar
+    # o modo de raciocínio. A disponibilidade depende do template/backend.
+    if DESATIVAR_THINKING:
+        parametros["extra_body"] = {
+            "chat_template_kwargs": {"enable_thinking": False}
+        }
+
     inicio = time.perf_counter()
 
     try:
-        completion = _cliente().chat.completions.create(
-            model=identificador_modelo,
-            messages=mensagens,
-            temperature=TEMPERATURA,
-            max_tokens=max_tokens,
-            stream=False,
-        )
+        completion = _cliente().chat.completions.create(**parametros)
     except OpenAIError as erro:
         raise ConnectionError(
             "Falha ao gerar resposta pelo LM Studio. Verifique se o modelo "
-            "está carregado e se o servidor continua ativo. "
+            "está carregado e se o servidor continua ativo. Se o servidor "
+            "recusar chat_template_kwargs, desative LM_STUDIO_DISABLE_THINKING "
+            "ou configure o modo Thinking/Reasoning no template do modelo. "
             f"Detalhes: {erro}"
         ) from erro
 
@@ -227,7 +250,8 @@ def gerar_resposta(
     conteudo = completion.choices[0].message.content
     if not isinstance(conteudo, str) or not conteudo.strip():
         raise RuntimeError(
-            "O modelo não retornou texto. Verifique o modelo e o prompt."
+            "O modelo não retornou texto. Verifique o modo Thinking/Reasoning, "
+            "o limite de tokens e o template de conversa do modelo."
         )
 
     uso = getattr(completion, "usage", None)
