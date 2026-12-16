@@ -6,6 +6,8 @@ ChamarModeloFn = Callable[[str], Any]
 
 
 def _extrair_texto_resposta(resultado_modelo: Any) -> str:
+    if hasattr(resultado_modelo, "resposta"):
+        return str(resultado_modelo.resposta)
     if isinstance(resultado_modelo, dict):
         return str(resultado_modelo.get("resposta", ""))
     return str(resultado_modelo)
