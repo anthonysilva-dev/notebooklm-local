@@ -16,7 +16,7 @@ Configuração opcional por variáveis de ambiente:
     LM_STUDIO_API_KEY           padrão: lm-studio (valor local de preenchimento)
     LM_STUDIO_MODEL             ID exato do modelo exibido em /v1/models
     LM_STUDIO_TIMEOUT           padrão: 180 segundos
-    LM_STUDIO_DISABLE_THINKING  padrão: true; desativa thinking em templates compatíveis
+    LM_STUDIO_DISABLE_THINKING  padrão: true; acrescenta /no_think ao pedido
 """
 
 from __future__ import annotations
@@ -46,9 +46,8 @@ def _env_ativado(nome: str, padrao: bool = True) -> bool:
 
 DESATIVAR_THINKING = _env_ativado("LM_STUDIO_DISABLE_THINKING", True)
 
-# Mantenha este prompt e o formato da mensagem estáveis entre as chamadas.
-# O conteúdo do documento vem antes da tarefa variável para favorecer o
-# reaproveitamento de prefixo/KV cache quando o servidor oferecer esse recurso.
+# Este texto permanece constante. Para um mesmo documento, a maior parte
+# inicial do prompt de usuário também permanece constante entre as abas.
 PROMPT_SISTEMA = (
     "Você é um assistente de estudos que trabalha com o documento fornecido. "
     "Use o conteúdo do documento como fonte principal, não invente informações "
@@ -173,8 +172,8 @@ def montar_mensagens(documento: str, instrucao: str) -> list[dict[str, str]]:
     """
     Monta as mensagens na ordem fixa: documento primeiro, tarefa por último.
 
-    Não acrescente dados variáveis antes do documento. Para um mesmo caderno,
-    o prefixo até o início da instrução permanece igual entre as abas.
+    O comando /no_think é acrescentado após a instrução variável. Isso mantém
+    o prefixo do documento igual entre tarefas diferentes no mesmo caderno.
     """
     if not isinstance(documento, str) or not documento.strip():
         raise ValueError("O conteúdo do documento está vazio.")
@@ -188,6 +187,9 @@ def montar_mensagens(documento: str, instrucao: str) -> list[dict[str, str]]:
         "INSTRUÇÃO DA TAREFA:\n"
         f"{instrucao.strip()}"
     )
+
+    if DESATIVAR_THINKING:
+        mensagem_usuario += "\n/no_think"
 
     return [
         {"role": "system", "content": PROMPT_SISTEMA},
@@ -214,31 +216,20 @@ def gerar_resposta(
     mensagens = montar_mensagens(documento, instrucao)
     identificador_modelo = modelo or obter_modelo_disponivel()
 
-    parametros = {
-        "model": identificador_modelo,
-        "messages": mensagens,
-        "temperature": TEMPERATURA,
-        "max_tokens": max_tokens,
-        "stream": False,
-    }
-
-    # Extensão usada por templates compatíveis com Qwen3 para desligar
-    # o modo de raciocínio. A disponibilidade depende do template/backend.
-    if DESATIVAR_THINKING:
-        parametros["extra_body"] = {
-            "chat_template_kwargs": {"enable_thinking": False}
-        }
-
     inicio = time.perf_counter()
 
     try:
-        completion = _cliente().chat.completions.create(**parametros)
+        completion = _cliente().chat.completions.create(
+            model=identificador_modelo,
+            messages=mensagens,
+            temperature=TEMPERATURA,
+            max_tokens=max_tokens,
+            stream=False,
+        )
     except OpenAIError as erro:
         raise ConnectionError(
             "Falha ao gerar resposta pelo LM Studio. Verifique se o modelo "
-            "está carregado e se o servidor continua ativo. Se o servidor "
-            "recusar chat_template_kwargs, desative LM_STUDIO_DISABLE_THINKING "
-            "ou configure o modo Thinking/Reasoning no template do modelo. "
+            "está carregado e se o servidor continua ativo. "
             f"Detalhes: {erro}"
         ) from erro
 
