@@ -7,7 +7,9 @@ from pathlib import Path
 import streamlit as st
 
 from documentos import (
+    buscar_trechos,
     carregar_caderno,
+    excluir_caderno,
     extrair_texto,
     limpar_texto,
     limitar_contexto,
@@ -33,10 +35,14 @@ def _preparar_documento(texto: str) -> tuple[str, bool, int]:
 
 
 def _chamar_modelo(prompt: str) -> dict[str, str]:
-    resultado = gerar_resposta(
-        prompt,
-        "Siga exatamente a tarefa especificada no final do conteúdo acima.",
-    )
+    documento, separador, instrucao = prompt.partition("\n\nTarefa:")
+    if not separador:
+        documento = prompt
+        instrucao = "Siga exatamente a tarefa especificada no conteúdo acima."
+    else:
+        instrucao = instrucao.strip()
+
+    resultado = gerar_resposta(documento, instrucao)
     st.session_state["ultima_geracao"] = resultado
     return {"resposta": resultado.resposta}
 
@@ -158,6 +164,27 @@ def _renderizar_sidebar() -> dict[str, str] | None:
         except OSError as erro:
             st.sidebar.error(f"Não foi possível salvar o documento: {erro}")
 
+    if chave_documento != "upload" and st.sidebar.button(
+        "Excluir caderno",
+        use_container_width=True,
+        type="secondary",
+    ):
+        try:
+            excluir_caderno(caminho)
+            for chave in (
+                "documento_selecionado", "identificador_documento", "flashcards",
+                "flashcard_indice", "flashcard_virado", "quiz", "quiz_corrigido",
+                "resumo", "ultima_geracao", "pergunta_resposta", "pergunta_atual",
+            ):
+                st.session_state.pop(chave, None)
+            for chave in list(st.session_state):
+                if chave.startswith(("resposta_quiz_", "nome_caderno_")):
+                    st.session_state.pop(chave, None)
+            st.sidebar.success("Caderno excluído.")
+            st.rerun()
+        except OSError as erro:
+            st.sidebar.error(f"Não foi possível excluir o caderno: {erro}")
+
     if st.sidebar.button("Testar conexão com LM Studio", use_container_width=True):
         conectado, mensagem = testar_conexao()
         if conectado:
@@ -168,6 +195,7 @@ def _renderizar_sidebar() -> dict[str, str] | None:
     return {
         "nome": documento["nome"],
         "texto": contexto,
+        "texto_completo": texto,
         "identificador": hashlib.sha256(texto.encode("utf-8")).hexdigest(),
     }
 
@@ -203,14 +231,17 @@ def _renderizar_flashcards(contexto: str) -> None:
     if col_anterior.button("Anterior", disabled=indice == 0):
         st.session_state["flashcard_indice"] = indice - 1
         st.session_state["flashcard_virado"] = False
+        st.rerun()
     if col_virar.button("Virar cartão"):
         st.session_state["flashcard_virado"] = not st.session_state.get(
             "flashcard_virado",
             False,
         )
+        st.rerun()
     if col_proximo.button("Próximo", disabled=indice >= len(flashcards) - 1):
         st.session_state["flashcard_indice"] = indice + 1
         st.session_state["flashcard_virado"] = False
+        st.rerun()
 
     st.download_button(
         "Exportar para Anki (CSV)",
@@ -291,6 +322,30 @@ def _renderizar_resumo(contexto: str) -> None:
     _mostrar_metricas()
 
 
+
+def _renderizar_perguntar(documento: dict[str, str]) -> None:
+    st.subheader("Perguntar")
+    pergunta = st.text_area(
+        "Faça uma pergunta sobre o documento",
+        key="pergunta_atual",
+        placeholder="Digite sua pergunta...",
+    )
+    if st.button("Perguntar", key="enviar_pergunta", disabled=not pergunta.strip()):
+        _limpar_metricas()
+        try:
+            trechos = buscar_trechos(documento["texto_completo"], pergunta)
+            resultado = gerar_resposta(trechos, pergunta.strip())
+            st.session_state["pergunta_resposta"] = resultado.resposta
+            st.session_state["ultima_geracao"] = resultado
+        except Exception as erro:
+            st.session_state["pergunta_resposta"] = f"Erro ao responder: {erro}"
+
+    resposta = st.session_state.get("pergunta_resposta")
+    if resposta:
+        st.markdown(resposta)
+        _mostrar_metricas()
+
+
 def main() -> None:
     st.set_page_config(page_title="NotebookLM Local", page_icon="📚", layout="wide")
     st.title("NotebookLM Local")
@@ -314,8 +369,8 @@ def main() -> None:
                 st.session_state.pop(chave, None)
         st.session_state["identificador_documento"] = identificador_documento
 
-    aba_flashcards, aba_quiz, aba_resumo = st.tabs(
-        ["Flashcards", "Quiz", "Resumo"]
+    aba_flashcards, aba_quiz, aba_resumo, aba_perguntar = st.tabs(
+        ["Flashcards", "Quiz", "Resumo", "Perguntar"]
     )
 
     if documento is None:
@@ -331,6 +386,8 @@ def main() -> None:
         _renderizar_quiz(documento["texto"])
     with aba_resumo:
         _renderizar_resumo(documento["texto"])
+    with aba_perguntar:
+        _renderizar_perguntar(documento)
 
 
 if __name__ == "__main__":
