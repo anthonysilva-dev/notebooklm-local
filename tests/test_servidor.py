@@ -25,7 +25,7 @@ class TestMontarMensagens(unittest.TestCase):
             texto.index("# Aula 1"),
             texto.index("INSTRUÇÃO DA TAREFA:"),
         )
-        self.assertTrue(texto.endswith("Faça um resumo."))
+        self.assertTrue(texto.endswith("Faça um resumo.\n/no_think"))
 
     def test_rejeita_documento_vazio(self):
         with self.assertRaises(ValueError):
