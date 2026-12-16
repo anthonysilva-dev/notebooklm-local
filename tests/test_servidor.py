@@ -10,7 +10,7 @@ import servidor
 class TestMontarMensagens(unittest.TestCase):
     def test_documento_vem_antes_da_instrucao(self):
         mensagens = servidor.montar_mensagens(
-            "# Aula 1\\nConteúdo de exemplo.",
+            "# Aula 1\nConteúdo de exemplo.",
             "Faça um resumo.",
         )
 
